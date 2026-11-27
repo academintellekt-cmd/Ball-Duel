@@ -14,14 +14,12 @@ assert(player.includes('../lib/lobby-options.js'),'player page loads lobby-optio
 assert(app.includes('finishToken'),'finish timers are token-guarded');
 assert(app.includes('if(token!==countdownToken)return;startGame()'),'countdown re-checks token before startGame');
 assert(!app.includes('${state.names[')&&!app.includes('${r.name}'),'all names go through esc(...)');
-assert(app.includes('pausedAt=performance.now()')&&app.includes('startedAt+=performance.now()-pausedAt'),'stop-confirm pauses the round');
+assert(!app.includes('stop-game')&&!app.includes('data-action="stop"'),'no in-game quit/back control');
+assert(app.includes("function language(){if(role!=='control'||state.phase!=='lobby')return''"),'language selector is only on the lobby screen');
+assert(app.includes("const afterLeaderboard=()=>endSession(sessionExpirePending?'timeout':'completed')"),'a finished round closes the paid session and returns to an empty lobby');
+assert(!app.includes('pausedAt')&&!app.includes('function abortGame'),'pause/abort UI removed with the in-game control');
 assert(/function captureActiveRound\(\)\{[^\n]*state\.previousPhase==='game'/.test(app),'captureActiveRound handles confirm over game');
 assert(app.includes("else{captureActiveRound();endSession('timeout')}"),'expiry outside game keeps the round');
-assert(app.includes("function abortGame(){if(sessionExpirePending){captureActiveRound();sessionExpirePending=false;endSession('timeout');return}"),'abort after expiry ends the session');
-const stopAct=(app.match(/action==='stop'\)\{[^}]*\}/)||[''])[0];
-assert(stopAct.includes('audio?.pauseMusic()')&&stopAct.includes('idleLeds()'),'stop pauses music and LEDs');
-const noAct=(app.match(/action==='confirm-no'\)\{.*?\}else\{/)||[''])[0];
-assert(noAct.includes('audio?.resumeMusic()')&&noAct.includes('syncLeds()'),'confirm-no resumes music and LEDs');
 assert(!app.includes('showEnterCall')&&!app.includes("state.phase='ready'")&&!app.includes("t('ready')"),'START has no entry overlay or sensor gate');
 assert(app.includes("function deviceStatus(){return role==='control'&&cfg.strivex?.developmentMode?"),'LED/HID line only in development mode');
 assert(control.includes('../lib/session-records.js'),'control page loads session-records');

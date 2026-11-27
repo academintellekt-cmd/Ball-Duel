@@ -14,6 +14,7 @@ const pageGlobals = {
   BallDuelEngine: 'readonly',
   BallDuelTechnician: 'readonly',
   BallGamepad: 'readonly',
+  LightningInput: 'readonly',
   BallDuelPreview: 'readonly',
 };
 
