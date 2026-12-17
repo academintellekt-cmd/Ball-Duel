@@ -183,3 +183,18 @@ scripts\build-exe.bat
 - 20 правильных попаданий подряд включают все зелёные кольца игрока на 7 секунд; каждое попадание приносит 1 балл. В свободном режиме этот бонус отключён.
 - Ошибочное попадание сбрасывает текущую серию.
 - Назначение HID-плат и датчиков выполняется в режиме техника и сохраняется между запусками. `gamepad.swapPlayers` в `config.json` задаёт начальное расположение до первой калибровки.
+
+### Reliable WebSocket session results
+
+The game persists each final `session_result` before sending it. The Gateway
+should send `{"type":"session_result_delivery","ack":true}` on every connection
+when it supports durable result acknowledgements. The game then replays
+pending results on negotiation and retries every five seconds until it receives
+`{"type":"session_result_ack","session_id":"?"}`.
+
+The Gateway must atomically persist the result and apply its side effects once
+per session ID (including results previously received from older clients).
+It should acknowledge both the first committed delivery and committed duplicates,
+even if the session has already been closed. Without negotiation, the game
+uses the existing one-shot send and retains the local copy. Enable negotiation
+only after deploying server-side deduplication.
