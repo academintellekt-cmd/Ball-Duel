@@ -14,14 +14,12 @@ assert(player.includes('../lib/lobby-options.js'),'player page loads lobby-optio
 assert(app.includes('finishToken'),'finish timers are token-guarded');
 assert(app.includes('if(token!==countdownToken)return;startGame()'),'countdown re-checks token before startGame');
 assert(!app.includes('${state.names[')&&!app.includes('${r.name}'),'all names go through esc(...)');
-assert(app.includes('pausedAt=performance.now()')&&app.includes('startedAt+=performance.now()-pausedAt'),'stop-confirm pauses the round');
+assert(!app.includes('stop-game')&&!app.includes('data-action="stop"'),'no in-game quit/back control');
+assert(app.includes("function language(){if(role!=='control'||state.phase!=='lobby')return''"),'language selector is only on the lobby screen');
+assert(app.includes("const afterLeaderboard=()=>endSession(sessionExpirePending?'timeout':'completed')"),'a finished round closes the paid session and returns to an empty lobby');
+assert(!app.includes('pausedAt')&&!app.includes('function abortGame'),'pause/abort UI removed with the in-game control');
 assert(/function captureActiveRound\(\)\{[^\n]*state\.previousPhase==='game'/.test(app),'captureActiveRound handles confirm over game');
 assert(app.includes("else{captureActiveRound();endSession('timeout')}"),'expiry outside game keeps the round');
-assert(app.includes("function abortGame(){if(sessionExpirePending){captureActiveRound();sessionExpirePending=false;endSession('timeout');return}"),'abort after expiry ends the session');
-const stopAct=(app.match(/action==='stop'\)\{[^}]*\}/)||[''])[0];
-assert(stopAct.includes('audio?.pauseMusic()')&&stopAct.includes('idleLeds()'),'stop pauses music and LEDs');
-const noAct=(app.match(/action==='confirm-no'\)\{.*?\}else\{/)||[''])[0];
-assert(noAct.includes('audio?.resumeMusic()')&&noAct.includes('syncLeds()'),'confirm-no resumes music and LEDs');
 assert(!app.includes('showEnterCall')&&!app.includes("state.phase='ready'")&&!app.includes("t('ready')"),'START has no entry overlay or sensor gate');
 assert(app.includes("function deviceStatus(){return role==='control'&&cfg.strivex?.developmentMode?"),'LED/HID line only in development mode');
 assert(control.includes('../lib/session-records.js'),'control page loads session-records');
@@ -34,3 +32,41 @@ assert(main.includes("strivex.on('profile',x=>emit('strivex-event',{type:'profil
 assert(main.includes("strivex.on('avatar-saved',x=>emit('strivex-event',{type:'avatar_saved',...x}))")&&main.includes("x?.type==='avatar_save'&&typeof strivex.saveAvatar==='function'"),'main forwards avatar saves and answers');
 assert(app.indexOf('StrivexCabinet.click(e.target,lobbyOverlay)')<app.indexOf("const idle=at('data-lobby-idle')")&&app.includes("api.striveXLobby({type:'avatar_save',uid:r.save.uid,avatar:r.save.avatar})"),'cabinet taps are handled first and saves go to the Gateway');
 console.log('lobby wiring tests passed');
+const test=require('node:test');
+test('main forwards queue events and commands',()=>{
+  assert(main.includes("for(const type of['unlock','lock','expired','lobby','scan','queue'])strivex.on(type,x=>emit('strivex-event',{type,...x}))"),'queue event reaches the control screen');
+  for(const[type,method]of[['queue_open','queueOpen'],['queue_done','queueDone'],['queue_cancel','queueCancel']])assert(main.includes(`x?.type==='${type}'&&typeof strivex.${method}==='function')strivex.${method}()`),`${type} -> strivex.${method}()`);
+});
+test('control screen renders the queue bar in the game phase',()=>{
+  assert(/function queueBar\(\)\{[^\n]*BallDuelLobby\.queue\(queueView\(\)\)/.test(app),'queueBar renders BallDuelLobby.queue');
+  assert(app.includes("app.innerHTML=html+(state.phase==='lobby'?'':queueBar())+language()+deviceStatus()"),'every non-lobby control phase (game, countdown, gameover, results, leaderboard) gets the bar');
+  assert(app.includes("const bar=app.querySelector('.control-queue'),screen=app.querySelector('.bd-screen');if(bar&&screen)screen.style.paddingBottom=`${Math.ceil(innerHeight-bar.getBoundingClientRect().top)+12}px`"),'the screen content keeps clear of the strip (result cards, leaderboard)');
+  assert(/function queueShown\(\)\{if\(state\.phase==='confirm'\)return false;return!!state\.sessionId\|\|state\.phase==='lobby'&&queue\?\.state==='reserved'\}/.test(app),'shown during the session except on confirm; after it only reserved in the lobby');
+  assert(app.includes('queue:queueShown()?{...queueView(),note:queueNote}:null'),'session lobby embeds the bar');
+  const css=fs.readFileSync(path.join(root,'public','lobby.css'),'utf8');
+  assert(css.includes('.lobby-screen,.control-queue{--lb-')&&css.includes('.control-queue{position:absolute;left:4vw;right:4vw;bottom:calc(3vh + 76px)'),'outside the lobby the strip has the lobby colours and sits above the bottom button row');
+  assert(css.includes('.lobby-queue.reserved .lobby-queue-info b{white-space:normal'),'reserved names wrap so the call to tap is never clipped');
+  assert(app.includes('remainingSec:queue?.expires_at==null?null:Math.max(0,Math.ceil((queue.expires_at-Date.now())/1000))')&&app.includes("canOpen:!!state.sessionId&&queueSeen&&(queue?.state||'none')==='none'"),'queueView remaining seconds and canOpen');
+});
+test('queue buttons send their commands',()=>{
+  assert(app.includes("const QUEUE_ACTIONS={'queue-open':'queue_open','queue-done':'queue_done','queue-cancel':'queue_cancel'}"),'button -> command map');
+  assert(app.includes('else if(QUEUE_ACTIONS[action])api.striveXLobby({type:QUEUE_ACTIONS[action]})'),'queue buttons go to the Gateway');
+});
+test('queue view is cleared when the Gateway connection drops',()=>{
+  assert(app.includes("setQueue(e.state==='none'?null:e)}else if(e.type==='scan')"),"queue 'none' clears the view");
+  assert(app.includes('if(!gatewayConnected){queueSeen=false;setQueue(null)}'),'disconnect clears the view and the queue announcement');
+  assert(/function setQueue\(next\)\{queue=next;clearTimeout\(queueNoteTimer\);queueNote='';clearInterval\(queueTimer\);queueTimer=null;if\(queue\?\.expires_at!=null\)queueTimer=setInterval\(render,1000\);render\(\)\}/.test(app),'one 1 s redraw interval, only while the queue has expires_at');
+  assert(app.includes("ScanRoute.scanRoute(e,{phase:state.phase,sessionId:state.sessionId,queue,overlayType:lobbyOverlay?.type})")&&app.includes('queue:queueShown()?{...queueView(),note:queueNote}:null'),'scans go through ScanRoute (decision tested in scan-route.test.js); the lobby strip gets the note');
+  assert(control.includes('../lib/scan-route.js')&&control.indexOf('scan-route.js')<control.indexOf('app.js'),'control page loads scan-route before app.js');
+});
+test('player screen is untouched',()=>{
+  assert(!player.includes('queue'),'player.html knows nothing about the queue');
+  assert(!app.includes('state.queue'),'the queue is not published to the player window');
+});
+test('join is offered only after the Gateway announced the queue on this connection',()=>{
+  assert(/[,;]queueSeen=false[,;]/.test(app.slice(0,app.indexOf('const esc='))),'(a) no queue message yet -> queueSeen false -> canOpen false, no join button');
+  assert(app.includes("queueSeen=true;setQueue(e.state==='none'?null:e)}"),'(b) a queue message (state none included) turns the button on');
+  assert(app.includes('if(!gatewayConnected){queueSeen=false;'),'(c) disconnect turns it off again');
+  assert(app.includes("if(s?.queue&&!queueSeen){queueSeen=true;setQueue(s.queue.state==='none'?null:s.queue)}"),'a reloaded control window picks the announcement up from the snapshot');
+  assert(main.includes("strivex.on('queue',x=>{lastQueue=x});strivex.on('connection',x=>{if(!x.connected)lastQueue=null})")&&main.includes('developmentMode:c.strivex.developmentMode,queue:lastQueue}'),'main keeps the last queue message for the snapshot, cleared on disconnect');
+});

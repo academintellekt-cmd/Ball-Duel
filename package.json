@@ -8,7 +8,7 @@
     "start": "electron .",
     "lint": "eslint .",
     "check": "eslint . && node --check main.js && node --check preload.js && node --check public/app.js && node --test tests/*.test.js",
-    "build": "electron-builder --win nsis",
+    "build": "set NODE_OPTIONS=--experimental-require-module&& node scripts/build.js",
     "design": "node scripts/start-design.js",
     "check:technician": "electron scripts/check-technician.js",
     "check:led-layout": "node scripts/check-led-layout.js"
